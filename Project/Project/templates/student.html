@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>学生端 - 智慧学情系统</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        .feedback { font-size: 0.85rem; }
+        .card { transition: all 0.2s ease; }
+        .card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+    </style>
+</head>
+<body>
+
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+    <div class="container">
+        <a class="navbar-brand" href="/">📚 智慧学情系统 - 学生端</a>
+        <div class="navbar-nav ms-auto">
+            <select id="studentSelect" class="form-select form-select-sm bg-dark text-white" onchange="changeStudent()" style="width: auto;">
+                {% for name in students %}
+                <option value="{{ name }}" {% if name == student.姓名 %}selected{% endif %}>{{ name }}</option>
+                {% endfor %}
+            </select>
+            <a href="/" class="btn btn-outline-light ms-3 btn-sm">退出</a>
+        </div>
+    </div>
+</nav>
+
+<div class="container mt-4">
+    <ul class="nav nav-tabs" id="myTab" role="tablist">
+        <li class="nav-item"><button class="nav-link active" id="dashboard-tab" data-bs-toggle="tab" data-bs-target="#dashboard" type="button" role="tab">📊 学情仪表盘</button></li>
+        <li class="nav-item"><button class="nav-link" id="homework-tab" data-bs-toggle="tab" data-bs-target="#homework" type="button" role="tab">📝 个性化作业</button></li>
+        <li class="nav-item"><button class="nav-link" id="mistake-tab" data-bs-toggle="tab" data-bs-target="#mistake" type="button" role="tab">📒 我的错题本</button></li>
+    </ul>
+
+    <div class="tab-content mt-3">
+        <!-- 学情仪表盘 -->
+        <div class="tab-pane fade show active" id="dashboard" role="tabpanel">
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="card">
+                        <div class="card-header bg-primary text-white">📊 成长雷达图</div>
+                        <div class="card-body"><div id="radarChart" style="height: 350px;"></div></div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card">
+                        <div class="card-header bg-info text-white">📈 成绩趋势曲线</div>
+                        <div class="card-body"><div id="trendChart" style="height: 350px;"></div></div>
+                    </div>
+                </div>
+            </div>
+            <div class="row mt-4">
+                <div class="col-md-12">
+                    <div class="card">
+                        <div class="card-header bg-danger text-white">🧠 AI学情诊断</div>
+                        <div class="card-body">
+                            <div class="row">
+                                <div class="col-md-4">
+                                    <h6>📌 知识漏洞</h6>
+                                    <ul>{% for gap in diagnosis.knowledge_gaps %}<li>{{ gap }}</li>{% endfor %}</ul>
+                                </div>
+                                <div class="col-md-4">
+                                    <h6>⚙️ 能力短板</h6>
+                                    <ul>{% for weak in diagnosis.skill_weaknesses %}<li>{{ weak }}</li>{% endfor %}</ul>
+                                </div>
+                                <div class="col-md-4">
+                                    <h6>⚠️ 易错归因</h6>
+                                    <ul>{% for reason in diagnosis.error_reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 个性化作业 -->
+        <div class="tab-pane fade" id="homework" role="tabpanel">
+            <div class="card">
+                <div class="card-header bg-success text-white">🎯 分层作业（共 {{ homework.basic|length + homework.improve|length + homework.expand|length }} 道题）</div>
+                <div class="card-body" id="homeworkContainer"></div>
+            </div>
+        </div>
+
+        <!-- 错题本 -->
+        <div class="tab-pane fade" id="mistake" role="tabpanel">
+            <div class="card">
+                <div class="card-header bg-warning text-dark">📕 我的错题本</div>
+                <div class="card-body" id="mistakeList">加载中...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    const currentStudent = "{{ student.姓名 }}";
+    const homeworkData = {
+        basic: {{ homework.basic | tojson }},
+        improve: {{ homework.improve | tojson }},
+        expand: {{ homework.expand | tojson }}
+    };
+
+    function changeStudent() {
+        let name = document.getElementById('studentSelect').value;
+        window.location.href = '/student?name=' + encodeURIComponent(name);
+    }
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return str.replace(/[&<>]/g, function(m) {
+            return m === '&' ? '&amp;' : (m === '<' ? '&lt;' : '&gt;');
+        });
+    }
+
+    function renderQuestionItem(q) {
+        let inputHtml = '';
+        if (q.type === 'choice') {
+            inputHtml = `<div class="mt-2">`;
+            const letters = ['A', 'B', 'C', 'D'];
+            letters.forEach((letter, idx) => {
+                let optText = (q.options && q.options[idx]) ? q.options[idx] : letter;
+                inputHtml += `
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="q_${q.id}_choice" value="${letter}">
+                        <label class="form-check-label">${letter}. ${escapeHtml(optText)}</label>
+                    </div>
+                `;
+            });
+            inputHtml += `</div>`;
+        } else {
+            inputHtml = `<input type="text" id="ans_${q.id}" class="form-control mt-2" placeholder="输入你的答案">`;
+        }
+
+        return `
+            <div class="card mb-3">
+                <div class="card-body">
+                    <h6>${escapeHtml(q.question)}</h6>
+                    ${inputHtml}
+                    <button class="btn btn-sm btn-primary mt-2 submit-homework" data-qid="${q.id}">✍️ 提交本题</button>
+                    <div class="feedback mt-2 small" id="fb_${q.id}"></div>
+                </div>
+            </div>
+        `;
+    }
+
+    function renderHomework() {
+        let html = `
+            <h5>📘 基础巩固组（${homeworkData.basic.length}道）</h5>
+            <div>${homeworkData.basic.map(renderQuestionItem).join('')}</div>
+            <h5 class="mt-4">🚀 能力提升组（${homeworkData.improve.length}道）</h5>
+            <div>${homeworkData.improve.map(renderQuestionItem).join('')}</div>
+            <h5 class="mt-4">🌟 拓展挑战组（${homeworkData.expand.length}道）</h5>
+            <div>${homeworkData.expand.map(renderQuestionItem).join('')}</div>
+        `;
+        document.getElementById('homeworkContainer').innerHTML = html;
+
+        document.querySelectorAll('.submit-homework').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const qid = parseInt(btn.dataset.qid);
+                submitAnswer(qid);
+            });
+        });
+    }
+
+    function submitAnswer(qid) {
+        let question = null;
+        for (let level of ['basic', 'improve', 'expand']) {
+            question = homeworkData[level].find(q => q.id === qid);
+            if (question) break;
+        }
+        if (!question) return;
+
+        let userAnswer = '';
+        if (question.type === 'choice') {
+            const selected = document.querySelector(`input[name="q_${qid}_choice"]:checked`);
+            if (!selected) { alert('请选择一个选项'); return; }
+            userAnswer = selected.value;
+        } else {
+            userAnswer = document.getElementById(`ans_${qid}`).value.trim();
+            if (!userAnswer) { alert('请输入答案'); return; }
+        }
+
+        const btn = document.querySelector(`.submit-homework[data-qid="${qid}"]`);
+        const originalText = btn.innerHTML;
+        btn.innerHTML = '⏳ 提交中...';
+        btn.disabled = true;
+
+        fetch('/api/submit_answer', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ student: currentStudent, question_id: qid, user_answer: userAnswer })
+        })
+        .then(res => res.json())
+        .then(data => {
+            const fb = document.getElementById(`fb_${qid}`);
+            if (data.is_correct) {
+                fb.innerHTML = '<span class="text-success">✅ 回答正确！</span>';
+                setTimeout(() => { if (fb.innerHTML.includes('正确')) fb.innerHTML = ''; }, 3000);
+            } else {
+                fb.innerHTML = `<span class="text-danger">❌ 错误。正确答案：${escapeHtml(data.correct_answer)}。已加入错题本。</span>`;
+                loadMistakeBook();
+            }
+        })
+        .catch(err => { console.error(err); alert('提交失败'); })
+        .finally(() => { btn.innerHTML = originalText; btn.disabled = false; });
+    }
+
+    function loadMistakeBook() {
+        fetch('/api/mistakes/' + currentStudent)
+            .then(res => res.json())
+            .then(mistakes => {
+                const container = document.getElementById('mistakeList');
+                if (!mistakes.length) {
+                    container.innerHTML = '<div class="alert alert-success">🎉 暂无错题，继续保持！</div>';
+                    return;
+                }
+                let html = '<div class="list-group">';
+                mistakes.forEach(m => {
+                    html += `
+                        <div class="list-group-item">
+                            <div class="d-flex justify-content-between align-items-start flex-wrap">
+                                <div style="flex:1">
+                                    <strong>${escapeHtml(m.question_text)}</strong>
+                                    <div class="text-muted small">你的答案：${escapeHtml(m.user_answer)} | 正确答案：${escapeHtml(m.correct_answer)} | 错误次数：${m.wrong_count}</div>
+                                </div>
+                                <div>
+                                    <button class="btn btn-sm btn-primary retry-btn me-1" data-qid="${m.question_id}">🔄 重练</button>
+                                    <button class="btn btn-sm btn-success master-btn" data-qid="${m.question_id}">✅ 已掌握</button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                });
+                html += '</div>';
+                container.innerHTML = html;
+
+                document.querySelectorAll('.retry-btn').forEach(btn => {
+                    btn.addEventListener('click', () => retryQuestion(parseInt(btn.dataset.qid)));
+                });
+                document.querySelectorAll('.master-btn').forEach(btn => {
+                    btn.addEventListener('click', () => markMastered(parseInt(btn.dataset.qid)));
+                });
+            });
+    }
+
+    function retryQuestion(questionId) {
+        fetch('/api/retry', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ student: currentStudent, mistake_id: questionId })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                alert(`变式题：\n${data.question.question}\n\n请在个性化作业中练习。`);
+                document.querySelector('#homework-tab').click();
+            } else {
+                alert('暂无合适变式题');
+            }
+        });
+    }
+
+    function markMastered(questionId) {
+        fetch('/api/master', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ student: currentStudent, question_id: questionId })
+        })
+        .then(() => { alert('已标记为掌握'); loadMistakeBook(); });
+    }
+
+    function loadRadarChart() {
+        fetch('/api/radar/' + currentStudent).then(res => res.json()).then(data => {
+            if (!data.indicators) return;
+            const chart = echarts.init(document.getElementById('radarChart'));
+            chart.setOption({
+                radar: { indicator: data.indicators.map(i => ({ name: i, max: 100 })), shape: 'circle' },
+                series: [{ type: 'radar', data: [{ value: data.values, name: '当前素养' }], areaStyle: { color: 'rgba(102,126,234,0.3)' }, lineStyle: { color: '#667eea', width: 2 } }]
+            });
+        });
+    }
+
+    function loadTrendChart() {
+        fetch('/api/trend/' + currentStudent).then(res => res.json()).then(data => {
+            if (!data.dates) return;
+            const chart = echarts.init(document.getElementById('trendChart'));
+            chart.setOption({
+                xAxis: { type: 'category', data: data.dates, name: '考试' },
+                yAxis: { type: 'value', name: '分数', min: 0, max: 100 },
+                series: [{ type: 'line', data: data.scores, smooth: true, lineStyle: { color: '#ff6b6b', width: 3 }, areaStyle: { opacity: 0.1 }, symbol: 'circle', symbolSize: 8 }]
+            });
+        });
+    }
+
+    renderHomework();
+    loadMistakeBook();
+    loadRadarChart();
+    loadTrendChart();
+</script>
+</body>
+</html>
